@@ -18,12 +18,13 @@ function [cups,debug] = detectCupsPX100(image)
         'blackMask',blackMask);
 
     colors = {'red','blue','green'};
-    template = struct('color','','centroid',[],'bodyCentroid',[], ...
-        'boundingBox',[],'area',0,'radius',0,'score',0, ...
+    template = struct('color','','centroid',[], ...
+        'boundingBox',[],'radius',0, ...
         'topCenterBase',[],'graspTargetBase',[]);
     cups = repmat(template,0,1);
 
     for colorIndex = 1:numel(colors)
+        allowPartialRim = strcmp(colors{colorIndex}, 'red');
         switch colors{colorIndex}
             case 'red'
                 colorMask = (hue <= 0.055 | hue >= 0.94) & ...
@@ -58,8 +59,8 @@ function [cups,debug] = detectCupsPX100(image)
                 continue
             end
 
-            [center,radius,score,found] = findBlackCircle( ...
-                gray,blackMask,box,double(stats(componentIndex).Centroid));
+            [center,radius,found] = findBlackCircle( ...
+                gray,blackMask,box,double(stats(componentIndex).Centroid),allowPartialRim);
             if ~found
                 continue
             end
@@ -67,19 +68,16 @@ function [cups,debug] = detectCupsPX100(image)
             cup = template;
             cup.color = colors{colorIndex};
             cup.centroid = center;
-            cup.bodyCentroid = double(stats(componentIndex).Centroid);
             cup.boundingBox = box;
-            cup.area = double(stats(componentIndex).Area);
             cup.radius = radius;
-            cup.score = score;
             cups(end+1,1) = cup; %#ok<AGROW>
             break
         end
     end
 end
 
-function [bestCenter,bestRadius,bestScore,found] = findBlackCircle( ...
-    gray,blackMask,box,bodyCenter)
+function [bestCenter,bestRadius,found] = findBlackCircle( ...
+    gray,blackMask,box,bodyCenter,allowPartialRim)
 
     imageHeight = size(gray,1);
     imageWidth = size(gray,2);
@@ -97,7 +95,7 @@ function [bestCenter,bestRadius,bestScore,found] = findBlackCircle( ...
     radiusMax = max(radiusMin+2,ceil(0.75*smallSide));
     radiusMax = min(radiusMax,floor(min(size(grayCrop))/2));
     if radiusMax <= radiusMin
-        bestCenter = []; bestRadius = 0; bestScore = 0; found = false;
+        bestCenter = []; bestRadius = 0; found = false;
         return
     end
 
@@ -117,8 +115,8 @@ function [bestCenter,bestRadius,bestScore,found] = findBlackCircle( ...
         if distanceToBody > maxCenterDistance
             continue
         end
-        blackCoverage = circleBlackCoverage(blackCrop,centerCrop,radii(k));
-        if blackCoverage < 0.12
+        [validRim, blackCoverage] = checkBlackRim(blackCrop,centerCrop,radii(k),allowPartialRim);
+        if ~validRim
             continue
         end
         circleConfidence = min(max(double(metrics(k)),0),1);
@@ -139,7 +137,6 @@ function [bestCenter,bestRadius,bestScore,found] = findBlackCircle( ...
         closedBlack = imclose(blackCrop,strel('disk',2,0));
         components = bwconncomp(closedBlack);
         blackStats = regionprops(components,'Area','Centroid','BoundingBox');
-        bestFallbackScore = -inf;
         for k = 1:numel(blackStats)
             blackBox = double(blackStats(k).BoundingBox);
             blackWidth = blackBox(3);
@@ -151,26 +148,52 @@ function [bestCenter,bestRadius,bestScore,found] = findBlackCircle( ...
                     distanceToBody > maxCenterDistance
                 continue
             end
+            candidateRadius = mean([blackWidth,blackHeight])/2;
+            if candidateRadius < radiusMin || candidateRadius > radiusMax
+                continue
+            end
+            if ~checkBlackRim(blackCrop,centerCrop,candidateRadius,allowPartialRim)
+                continue
+            end
             centerConfidence = 1-distanceToBody/max(maxCenterDistance,1);
             areaFraction = double(blackStats(k).Area)/ ...
                 max(blackWidth*blackHeight,1);
             areaConfidence = min(areaFraction/0.30,1);
             score = 0.45*blackAspect+0.35*centerConfidence+ ...
                 0.20*areaConfidence;
-            if score > bestFallbackScore
+            if score > bestScore
                 bestCenter = centerCrop+[x1-1,y1-1];
-                bestRadius = mean([blackWidth,blackHeight])/2;
+                bestRadius = candidateRadius;
                 bestScore = score;
-                bestFallbackScore = score;
                 found = true;
             end
         end
     end
 end
 
-function coverage = circleBlackCoverage(blackMask,center,radius)
+function [valid, coverage] = checkBlackRim(blackMask,center,radius,allowPartialRim)
+    % No vermelho, uma parte fina ou interrompida do rebordo pode ficar invisivel.
+    minCoverage = 0.20;
+    minQuadrants = 4;
+    if allowPartialRim
+        minCoverage = 0.14;
+        minQuadrants = 3;
+    end
     [x,y] = meshgrid(1:size(blackMask,2),1:size(blackMask,1));
     distance = hypot(x-center(1),y-center(2));
-    band = abs(distance-radius) <= max(2,0.15*radius);
+    halfWidth = max(2,0.15*radius);
+    band = abs(distance-radius) <= halfWidth;
     coverage = nnz(blackMask & band)/max(nnz(band),1);
+    outside = distance > radius+halfWidth & distance <= radius+2*halfWidth;
+    outsideCoverage = nnz(blackMask & outside)/max(nnz(outside),1);
+    quadrant = 1 + (x >= center(1)) + 2*(y >= center(2));
+    coveredQuadrants = 0;
+    for k = 1:4
+        sector = band & (quadrant == k);
+        if nnz(blackMask & sector) / max(nnz(sector),1) >= 0.10
+            coveredQuadrants = coveredQuadrants + 1;
+        end
+    end
+    valid = any(outside,'all') && coverage >= minCoverage && ...
+        coverage-outsideCoverage >= 0.10 && coveredQuadrants >= minQuadrants;
 end

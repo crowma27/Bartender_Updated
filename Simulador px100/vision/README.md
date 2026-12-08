@@ -2,14 +2,14 @@
 
 Esta pasta contem as rotinas de visao pedidas e os dados da calibracao:
 
-- `detectBlueStripePX100.m` e `runVisionPX100.m`: deteccao da faixa azul e dos seus cantos, mantida como estava.
 - `detectCupsPX100.m` e `runVisionCupsPX100.m`: detecao dos copos vermelho, azul e verde pelo corpo colorido e pelo centro do rebordo preto; estimativa do alvo XYZ.
+- `detectPurpleTargetsPX100.m`: detecao dos discos lilases e atribuicao dos apoios da esquerda para a direita na imagem.
 - `calibrationPX100.m`: captura, calibracao, validacao e projecao pixel-plano.
 - `cameraCalibration.mat`: parametros intrinsecos e transformacoes calibradas.
 - `images/`: imagens do tabuleiro usadas na calibracao.
 
-`main_program.m` deteta os tres copos, mas nesta fase so tenta agarrar o vermelho.
-O centro do rebordo preto fornece X/Y; Z de pega e calculado como metade da altura conhecida do copo.
+`main_program.m` recolhe os copos pela ordem indicada em `colors`.
+O centro do rebordo preto fornece X/Y. O Z de pega e definido em `getConfig.m`.
 
 ## Calibracao
 

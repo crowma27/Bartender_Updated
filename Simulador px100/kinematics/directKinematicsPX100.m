@@ -19,10 +19,10 @@ function wristBase = directKinematicsPX100(joints,links,shoulderHeight)
     LA = hypot(L2,Lm);
     beta = atan2(Lm,L2);
 
-    % Posicao do wrist no plano radial-vertical.
-    radial = LA*sin(theta1+beta)+LB*cos(theta1+theta2);
-    height = LA*cos(theta1+beta)-LB*sin(theta1+theta2)+shoulderHeight;
+    % No plano do braço, r é o avanço e z é a altura acima da base.
+    r = LA*sin(theta1 + beta) + LB*cos(theta1 + theta2);
+    z = shoulderHeight + LA*cos(theta1 + beta) - LB*sin(theta1 + theta2);
 
-    % Roda o plano radial para as coordenadas XYZ da base.
-    wristBase = [radial*cos(theta0),radial*sin(theta0),height];
+    % A base reparte o avanço horizontal por X e Y.
+    wristBase = [r*cos(theta0), r*sin(theta0), z];
 end

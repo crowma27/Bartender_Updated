@@ -3,6 +3,7 @@ function [joints,info] = inverseKinematicsPX100(targetWristBase,links, ...
 % IK do PX100 para a posicao do wrist no referencial da base (metros)
 % Orientacao da ferramenta: theta1 + theta2 + theta3 = alpha3
 
+    %
     if nargin < 5 || isempty(alpha3), alpha3 = 0; end
     if nargin < 6 || isempty(shoulderHeight), shoulderHeight = 0.0931; end
     if nargin < 7 || isempty(elbowConfiguration), elbowConfiguration = 'up'; end
@@ -62,9 +63,15 @@ function [joints,info] = inverseKinematicsPX100(targetWristBase,links, ...
     joints = [theta0,theta1,theta2,theta3];
 
     %Rejeita solucoes fora dos limites
-    if any(joints < double(minJointPos(1:4))) || ...
-            any(joints > double(maxJointPos(1:4)))
-        error('A solucao IK excede os limites de uma ou mais juntas.');
+    lowerLimit = reshape(double(minJointPos(1:4)),1,4);
+    upperLimit = reshape(double(maxJointPos(1:4)),1,4);
+    k = find(joints < lowerLimit | joints > upperLimit, 1);
+    if ~isempty(k)
+        names = {'base','ombro','cotovelo','pulso'};
+        error('PX100:JointLimit', ...
+            '%s pede %.2f graus; limites [%.2f, %.2f]. Pulso XYZ [%.4f %.4f %.4f] m.', ...
+            names{k}, rad2deg(joints(k)), rad2deg(lowerLimit(k)), ...
+            rad2deg(upperLimit(k)), targetWristBase(1), targetWristBase(2), targetWristBase(3));
     end
 
     % FK aqui devolve o wrist, igual ao ponto de entrada

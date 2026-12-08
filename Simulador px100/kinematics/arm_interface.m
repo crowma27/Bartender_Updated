@@ -7,39 +7,27 @@
 
 classdef arm_interface < handle
     properties (Access = private)
-        client
         sim
 
-        RobotHandle  % handle for the robot object
         jointHandle  % 1,2,...,4 handle for each of the joints of the manipulator
-        HandHandle   % handle for the hand object 
-        
-        ROS_WORKING  
-    end
-
-    properties
+        HandHandle   % handle for the hand object
         number_of_joints  % variable indicating the number of joints of the manipulator arm
-        robot_name        % variable indicating the name of the handler in CoppeliaSim
         MinJointPos       % vector indicating the minimum position allowed for the joint i
         MaxJointPos       % vector indicating the maximun position allowed for the joint i
     end
 
     methods
         % Classe constructor
-        function [obj,error] = arm_interface(sim_obj,robot_name,ROSWORKING)
-            obj.robot_name = robot_name;
-            obj.ROS_WORKING = ROSWORKING;
+        function [obj,error] = arm_interface(sim_obj,robot_name)
             error = 0;
 
-            obj.client = sim_obj.get_connection();
-            obj.sim = obj.client.require('sim');
+            client = sim_obj.get_connection();
+            obj.sim = client.require('sim');
 
             %% Get objects handles
 
             %Get Arm Handle
-            obj.RobotHandle = obj.sim.getObject(robot_name);
-
-            if(obj.RobotHandle==-1)
+            if obj.sim.getObject(robot_name) == -1
                 disp('ERROR: Failed getting robot handle');
                 error = 1;
                 return;
@@ -50,8 +38,8 @@ classdef arm_interface < handle
             jointName{2} = '/shoulder';
             jointName{3} = '/elbow';
             jointName{4} = '/wrist_angle';
-            [~,obj.number_of_joints]=size(jointName);
-            
+            obj.number_of_joints = numel(jointName);
+
             for j=1:obj.number_of_joints
                 obj.jointHandle{j}=obj.sim.getObject(jointName{j});
                 if(obj.jointHandle{j}==-1)
@@ -72,17 +60,10 @@ classdef arm_interface < handle
                     return;
                 end
             end
-
-            if obj.ROS_WORKING==1
-                %Initialialize comunication with ros
-            end
-
         end
 
         %Function that allows you to get the arm characteristics
-        function [nJoints,Link,MinPositionJoint,MaxPositionJoint] = get_RobotCharacteristics(obj)
-            %Number of joints
-            nJoints = obj.number_of_joints;
+        function [Link,MinPositionJoint,MaxPositionJoint] = get_RobotCharacteristics(obj)
             %Min and max joint value for each joint
             MinPositionJoint(1)=-180*pi/180;
             MinPositionJoint(2)=-111*pi/180;
@@ -91,7 +72,7 @@ classdef arm_interface < handle
             MaxPositionJoint(1)=180*pi/180;
             MaxPositionJoint(2)=107*pi/180;
             MaxPositionJoint(3)=92*pi/180;
-            MaxPositionJoint(4)=123*pi/180;     
+            MaxPositionJoint(4)=123*pi/180;
             %Links lenghts
             Link(1)=0.08945;
             Link(2)=0.1;
@@ -102,18 +83,10 @@ classdef arm_interface < handle
             obj.MaxJointPos = MaxPositionJoint;
         end
 
-        %Function that allows you to get the position of the arm (x,y,z)
-        function armPosition=get_robot_position(obj)
-            armPosition_str = obj.sim.getObjectPosition(obj.RobotHandle);
-            armPosition(1) = armPosition_str{1};
-            armPosition(2) = armPosition_str{2};
-            armPosition(3) = armPosition_str{3};
-        end
-
         %Function that allows you to set the joints from the arm
         function error = set_joints(obj, armJoints) %armJoints (1-4) in rad
             error = 0;
-            for i=1:1:obj.number_of_joints
+            for i = 1:obj.number_of_joints
                 if armJoints(i)<obj.MinJointPos(i) || armJoints(i)>obj.MaxJointPos(i)
                     disp('ERROR: value outside the limits of the joints');
                     error = 1;
@@ -122,80 +95,48 @@ classdef arm_interface < handle
                     obj.sim.setJointTargetPosition(obj.jointHandle{i},armJoints(i));
                 end
             end
-
-            if obj.ROS_WORKING==1
-                %Send values for real robot
-            end
         end
-
-        %Function that allows you to get the joints values from the arm
-        %armJoints - joint values for arm (in rad)
-
-
-        %testing
-        function gripperPosition = get_gripper_position(obj)
-
-            leftHandle = obj.sim.getObject('/px100/px100_left_finger_link_visual');
-            rightHandle = obj.sim.getObject('/px100/px100_right_finger_link_visual');
-
-            leftPos = obj.sim.getObjectPosition(leftHandle);
-            rightPos = obj.sim.getObjectPosition(rightHandle);
-
-            gripperPosition(1) = (leftPos{1} + rightPos{1}) / 2;
-            gripperPosition(2) = (leftPos{2} + rightPos{2}) / 2;
-            gripperPosition(3) = (leftPos{3} + rightPos{3}) / 2;
-
-        end
-
-        function jointPositions = get_joint_positions(obj)
-
-            jointPositions = zeros(obj.number_of_joints,3);
-
-            for i = 1:obj.number_of_joints
-
-                p = obj.sim.getObjectPosition(obj.jointHandle{i});
-
-                jointPositions(i,1) = p{1};
-                jointPositions(i,2) = p{2};
-                jointPositions(i,3) = p{3};
-
-            end
-
-        end
-
-        %testing
 
         function armJoints = get_joints(obj)
+            armJoints = zeros(1, obj.number_of_joints);
             for i = 1:obj.number_of_joints
                 %Read from joints
                 armJoints(i)=obj.sim.getJointPosition(obj.jointHandle{i});
             end
-
-            if obj.ROS_WORKING==1
-                %Send values for real robot
-            end
         end
 
         %Functions that allows close the hand
-        function close_hand(obj)       
-            obj.sim.setJointTargetVelocity(obj.HandHandle{1},-0.05);
-            obj.sim.setJointTargetVelocity(obj.HandHandle{2},0.05);
-
-            if obj.ROS_WORKING==1
-                %Send values to the gripper
+        function close_hand(obj, minForce, speed)
+            for k = 1:2
+                finger = obj.HandHandle{k};
+                % Preserva um limite da cena que ja seja superior ao pedido.
+                force = max(abs(obj.sim.getJointTargetForce(finger)), minForce);
+                obj.sim.setJointTargetForce(finger, force, false);
             end
-            
+            obj.sim.setJointTargetVelocity(obj.HandHandle{1}, -speed);
+            obj.sim.setJointTargetVelocity(obj.HandHandle{2}, speed);
+        end
+
+        function hold_hand(obj, compression)
+            % Um alvo ligeiramente mais fechado mantem pressao sobre o copo.
+            closingDirection = [-1, 1];
+            for k = 1:2
+                finger = obj.HandHandle{k};
+                position = obj.sim.getJointPosition(finger);
+                obj.sim.setObjectInt32Param(finger, obj.sim.jointintparam_dynctrlmode, obj.sim.jointdynctrl_position);
+                obj.sim.setJointTargetPosition(finger, position + closingDirection(k)*compression);
+            end
         end
 
         %Functions that allows open the hand
-        function open_hand(obj)
-            obj.sim.setJointTargetVelocity(obj.HandHandle{1},0.05);
-
-            obj.sim.setJointTargetVelocity(obj.HandHandle{2},-0.05);
-
-            if obj.ROS_WORKING==1
-                %Send values to the gripper
+        function open_hand(obj, speed)
+            if nargin < 2, speed = 0.05; end
+            % Volta ao controlo de velocidade para abrir e para a proxima pega.
+            for k = 1:2
+                obj.sim.setObjectInt32Param(obj.HandHandle{k}, obj.sim.jointintparam_dynctrlmode, obj.sim.jointdynctrl_velocity);
             end
-        end      
+            obj.sim.setJointTargetVelocity(obj.HandHandle{1}, speed);
+            obj.sim.setJointTargetVelocity(obj.HandHandle{2}, -speed);
+        end
     end
 end

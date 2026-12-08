@@ -1,33 +1,23 @@
-function objectInfo = runVisionCupsPX100(simInterface,showOutput,cupHeight)
+function objectInfo = runVisionCupsPX100(simInterface,cupHeight,graspHeight)
 % Deteta os copos, mostra os passos e calcula os alvos XYZ.
 
-    if nargin < 2 || isempty(showOutput), showOutput = true; end
-    if nargin < 3 || isempty(cupHeight), cupHeight = 0.070; end
-    tableZ = 0.0;
-
-    [image,~] = simInterface.get_camera_information();
-    image = uint8(image);
+    image = uint8(simInterface.get_camera_information());
     [cups,debug] = detectCupsPX100(image);
 
     for k = 1:numel(cups)
         % Pixel do centro do rebordo -> intersecao com o plano do topo.
         topCenter = calibrationPX100('projectplane', ...
-            cups(k).centroid,tableZ+cupHeight,false);
+            cups(k).centroid,cupHeight,false);
         cups(k).topCenterBase = topCenter;
 
-        % O X/Y mantem-se; Z desce meia altura para o centro do copo.
-        cups(k).graspTargetBase = [topCenter(1:2), ...
-            tableZ+cupHeight/2];
+        % O X/Y mantem-se; Z e a altura escolhida para a pega.
+        cups(k).graspTargetBase = [topCenter(1:2), graspHeight];
     end
 
-    objectInfo = struct('image',image,'cups',cups, ...
-        'cupHeight',cupHeight,'tableZ',tableZ);
-
-    if showOutput
-        showVisionSteps(image,cups,debug,tableZ+cupHeight);
-        if ~isempty(cups)
-            showProjectionGeometry(cups,tableZ+cupHeight);
-        end
+    objectInfo = struct('image',image,'cups',cups);
+    showVisionSteps(image,cups,debug,cupHeight);
+    if ~isempty(cups)
+        showProjectionGeometry(cups,cupHeight);
     end
 end
 

@@ -1,11 +1,11 @@
 function varargout = calibrationPX100(action, varargin)
 % Ferramentas de calibracao e geometria da camera do PX100.
 % Comandos: capture, calibrate, transform, validate, inspect, project,
-% projectplane, originpixel.
+% projectplane, basepixels, originpixel.
 
     if nargin == 0 || isempty(action)
         error(['Indica um comando: capture, calibrate, transform, ' ...
-            'validate, inspect, project, projectplane ou originpixel.']);
+            'validate, inspect, project, projectplane, basepixels ou originpixel.']);
     end
     switch lower(char(action))
         case 'capture'
@@ -29,6 +29,10 @@ function varargout = calibrationPX100(action, varargin)
         case 'projectplane'
             pointsBase = projectPixelsToHorizontalPlane(varargin{:});
             outputs = {pointsBase};
+        case 'basepixels'
+            [calibrationFolder,~] = projectFolders();
+            data = load(fullfile(calibrationFolder,'cameraCalibration.mat'));
+            outputs = {projectBasePoints(varargin{1}, data)};
         case 'originpixel'
             originPixel = projectBaseOrigin(varargin{:});
             outputs = {originPixel};
@@ -395,17 +399,23 @@ function originPixel = projectBaseOrigin(simInterface)
     client = simInterface.get_connection(); sim = client.require('sim');
     baseHandle = sim.getObject('/px100');
     cameraHandle = sim.getObject('/Vision_sensor');
-    T_base_camera = toHomogeneous(sim.getObjectMatrix(cameraHandle,baseHandle));
-    T_base_pinhole = double(T_base_camera)/double(data.cameraToPinhole);
+    data.T_base_camera = toHomogeneous(sim.getObjectMatrix(cameraHandle,baseHandle));
+    originPixel = projectBasePoints([0 0 0], data);
+end
+
+
+function pixels = projectBasePoints(pointsBase, data)
+% Projeta pontos XYZ da base do PX100 para a imagem calibrada.
+    T_base_pinhole = double(data.T_base_camera)/double(data.cameraToPinhole);
     T_pinhole_base = inv(T_base_pinhole);
     R = T_pinhole_base(1:3,1:3);
     [U,~,V] = svd(R); R = U*diag([1 1 det(U*V')])*V';
     t = T_pinhole_base(1:3,4)';
-    originCamera = R*[0;0;0]+t';
-    if originCamera(3) <= 0
-        error('A origem da base esta atras da camera e nao pode ser projetada.');
+    cameraPoints = pointsBase * R' + t;
+    if any(cameraPoints(:,3) <= 0)
+        error('Ha pontos atras da camera que nao podem ser projetados.');
     end
-    originPixel = worldToImage(data.cameraParams,R',t,[0 0 0], ...
+    pixels = worldToImage(data.cameraParams,R',t,pointsBase, ...
         'ApplyDistortion',true);
 end
 
